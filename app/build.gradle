@@ -5,7 +5,7 @@ android {
     compileSdk 34
     defaultConfig {
         applicationId 'com.oso.xmbhome'
-        minSdk 34        // the TV runs Android 14
+        minSdk 30
         targetSdk 34
         versionCode 1
         versionName '1.0'

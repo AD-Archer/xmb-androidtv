@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Jellyfin (over the network) and QuasiTV (its admin server on this TV) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -13,6 +16,8 @@
         <package android:name="com.mediatek.wwtv.tvcenter" />
         <package android:name="com.android.tv.settings" />
         <package android:name="com.spotify.tv.android" />
+        <package android:name="org.jellyfin.androidtv" />
+        <package android:name="gonemad.quasi.tv" />
     </queries>
 
     <application
@@ -21,7 +26,8 @@
         android:icon="@drawable/app_banner"
         android:theme="@style/HomeTheme"
         android:supportsRtl="false"
-        android:largeHeap="false">
+        android:largeHeap="false"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

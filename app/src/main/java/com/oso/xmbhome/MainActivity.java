@@ -33,7 +33,7 @@ import java.util.List;
  * An XMB (PS3 firmware 0.83) home screen: a horizontal row of categories, the selected one's items
  * in a vertical column. Layout is in dp on the TV's 960x540 dp screen, matching the mockups.
  */
-public class MainActivity extends Activity implements NowPlaying.Listener {
+public class MainActivity extends Activity implements NowPlaying.Listener, Feeds.Listener {
     // Cross-bar geometry (dp).
     private static final float CX = 282, CY = 150, SPACING = 118, FOCUS_Y = 262, BELOW_Y = 346, STEP = 42;
     private static final float ZOOM = 1.06f;               // faint zoom for wake, open and return
@@ -53,6 +53,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     private TextView clock, ticker;
     private LinearLayout nowPlayingBox;
     private NowPlaying nowPlaying;
+    private Feeds feeds;
+    private Feeds.Snapshot feedSnapshot;
 
     private final List<Catalog.Category> cats = new ArrayList<>();
     private final List<View> catViews = new ArrayList<>();
@@ -105,6 +107,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dp = getResources().getDisplayMetrics().density;
         buildViews();
         nowPlaying = new NowPlaying(this, this);
+        feeds = new Feeds(this, this);
         applyPreview(getIntent());
         registerReceiver(screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON), RECEIVER_NOT_EXPORTED);
         IntentFilter pk = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
@@ -151,6 +154,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         wave.refreshSky();
         wave.start();
         nowPlaying.start();
+        feeds.refresh();
         boolean woke = firstStart || SystemClock.uptimeMillis() - screenOnAt < WAKE_WINDOW_MS;
         if (woke) {
             playWake();
@@ -279,20 +283,34 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         t.setSelected(true);
     }
 
+    @Override
+    public void onFeeds(Feeds.Snapshot s) {
+        feedSnapshot = s;
+        catalogDirty = true;
+        if (started && !opening) rebuild();
+    }
+
     private void rebuild() {
         catalogDirty = false;
         String prevName = cat >= 0 && cat < cats.size() ? cats.get(cat).name : null;
-        List<Integer> prevSel = new ArrayList<>();
-        for (Catalog.Category c : cats) prevSel.add(c.selected);
+        // Selections by category name: Watch and TV come and go as their feeds answer.
+        java.util.Map<String, Integer> prevSel = new java.util.HashMap<>();
+        for (Catalog.Category c : cats) prevSel.put(c.name, c.selected);
         cats.clear();
-        for (Catalog.Category c : Catalog.build(this)) if (!c.items.isEmpty()) cats.add(c);
-        for (int i = 0; i < cats.size() && i < prevSel.size(); i++) {
-            cats.get(i).selected = Math.min(prevSel.get(i), cats.get(i).items.size() - 1);
+        for (Catalog.Category c : Catalog.build(this, feedSnapshot)) if (!c.items.isEmpty()) cats.add(c);
+        for (Catalog.Category c : cats) {
+            Integer sel = prevSel.get(c.name);
+            if (sel != null) c.selected = Math.min(sel, c.items.size() - 1);
         }
+        boolean hasWatch = false;
+        for (Catalog.Category c : cats) hasWatch |= c.name.equals(Catalog.WATCH);
+        String start = hasWatch ? Catalog.WATCH : "Video";
+        // Opens on Watch once there is something to watch, even if Video came up first.
+        if ("Video".equals(prevName) && hasWatch && !prevSel.containsKey(Catalog.WATCH)) prevName = null;
         cat = -1;
         for (int i = 0; i < cats.size(); i++) {
             String n = cats.get(i).name;
-            if (n.equals(prevName) || (prevName == null && n.equals("Video"))) cat = i;
+            if (n.equals(prevName) || (prevName == null && n.equals(start))) cat = i;
         }
         if (cat < 0) cat = Math.min(Catalog.VIDEO, cats.size() - 1);
 
@@ -467,8 +485,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (!focused) r.title.setShadowLayer(0, 0, 0, 0);
         }
         boolean playing = focused && r.item.pkg != null && r.item.pkg.equals(playingPkg) && playingText != null;
-        if (playing && !playingText.contentEquals(r.sub.getText())) r.sub.setText(playingText);
-        int vis = playing ? View.VISIBLE : View.GONE;
+        // An item's own line (episode, channel lineup) says more than the guessed "Now Playing".
+        String sub = focused && !TextUtils.isEmpty(r.item.sub) ? r.item.sub : playing ? playingText : null;
+        if (sub != null && !sub.contentEquals(r.sub.getText())) r.sub.setText(sub);
+        int vis = sub != null ? View.VISIBLE : View.GONE;
         if (r.sub.getVisibility() != vis) r.sub.setVisibility(vis);
     }
 

@@ -11,6 +11,7 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -24,11 +25,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Builds the cross bar: Settings, Inputs, Music, Video, Apps. */
+/** Builds the cross bar: Settings, Inputs, Music, Video, Watch, TV, Apps. */
 final class Catalog {
     static final String TV_APP = "com.mediatek.wwtv.tvcenter";
     static final String TV_SETTINGS = "com.android.tv.settings";
     static final int VIDEO = 3;
+    static final String WATCH = "Watch";
 
     static final class Category {
         final String name;
@@ -44,13 +46,14 @@ final class Catalog {
         int icon;            // XMB vector, or 0 for an app
         Drawable banner;     // app banner or icon
         boolean isBanner;    // 16:9 banner rather than a square icon
-        String pkg;          // apps only
+        String pkg;          // the app it opens, for Now Playing
+        String sub;          // shown under the focused title: episode, time left
         Intent intent;
         String fallbackPkg;  // Live TV: open the TV app if the tuner URI isn't handled
         boolean overlay;     // opens as a panel over Home: no fade-out, Home stays visible behind it
     }
 
-    static List<Category> build(Context c) {
+    static List<Category> build(Context c, Feeds.Snapshot feeds) {
         List<Category> cats = new ArrayList<>();
         cats.add(settings(c));
         cats.add(inputs(c));
@@ -62,6 +65,8 @@ final class Catalog {
         if (resolves(c, all)) apps.items.add(setting("All Apps", R.drawable.xmb_folder, all));
         cats.add(music);
         cats.add(video);
+        cats.add(watch(c, feeds));
+        cats.add(tv(c, feeds));
         cats.add(apps);
         return cats;
     }
@@ -148,6 +153,66 @@ final class Catalog {
             cat.items.add(it);
         }
         return cat;
+    }
+
+    /** Jellyfin's Continue Watching, Next Up and Recently Added; each opens the item's page. */
+    private static Category watch(Context c, Feeds.Snapshot feeds) {
+        Category cat = new Category(WATCH, R.drawable.xmb_play);
+        if (feeds == null || !installed(c, Feeds.JELLYFIN)) return cat;
+        for (Feeds.Show sh : feeds.shows) {
+            Item it = new Item();
+            it.title = sh.title;
+            it.sub = sh.sub;
+            it.pkg = Feeds.JELLYFIN;
+            it.icon = R.drawable.xmb_video;
+            thumb(c, it, feeds, sh.image);
+            // Clear the task: Jellyfin only reads the item id when its start screen is created.
+            it.intent = new Intent()
+                    .setComponent(new ComponentName(Feeds.JELLYFIN, Feeds.JELLYFIN_START))
+                    .putExtra("ItemId", sh.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            cat.items.add(it);
+        }
+        return cat;
+    }
+
+    /** QuasiTV's guide, then each of its channels; a channel opens QuasiTV tuned to it. */
+    private static Category tv(Context c, Feeds.Snapshot feeds) {
+        Category cat = new Category("TV", R.drawable.xmb_livetv);
+        Intent guide = c.getPackageManager().getLeanbackLaunchIntentForPackage(Feeds.QUASI_PKG);
+        if (guide == null) return cat;
+        Item g = setting("Guide", R.drawable.xmb_folder, guide);
+        g.pkg = Feeds.QUASI_PKG;
+        g.sub = "QuasiTV";
+        cat.items.add(g);
+        if (feeds == null) return cat;
+        for (Feeds.Channel ch : feeds.channels) {
+            Item it = setting(ch.name, R.drawable.xmb_livetv,
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("quasitv://channel/" + ch.id)).setPackage(Feeds.QUASI_PKG));
+            it.pkg = Feeds.QUASI_PKG;
+            it.sub = ch.sub;
+            thumb(c, it, feeds, ch.image);
+            cat.items.add(it);
+        }
+        return cat;
+    }
+
+    /** A 16:9 picture from the feed replaces the item's XMB icon once it has been downloaded. */
+    private static void thumb(Context c, Item it, Feeds.Snapshot feeds, String image) {
+        Bitmap b = image == null ? null : feeds.thumbs.get(image);
+        if (b == null) return;
+        it.banner = new BitmapDrawable(c.getResources(), b);
+        it.isBanner = true;
+        it.icon = 0;
+    }
+
+    private static boolean installed(Context c, String pkg) {
+        try {
+            c.getPackageManager().getApplicationInfo(pkg, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     private static void sortApps(Context c, Category music, Category video, Category apps) {
