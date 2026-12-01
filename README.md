@@ -1,4 +1,4 @@
-# XMB Home, with Jellyfin, QuasiTV and music
+# xmb-androidtv
 
 A PS3-style home screen for Google TV / Android TV.
 
@@ -21,9 +21,10 @@ All in the PS3's cross bar, waves and colours.
 
 ## Get it
 
-1. Download the APK from [Releases](https://github.com/ad-archer/xmb-androidtv/releases/latest)
-2. `adb install xmb-home.apk`
-3. Pick XMB Home as Home, then sign in from **Settings → XMB Settings → Sign In**
+1. Download the APK: [latest release](https://github.com/ad-archer/xmb-androidtv/releases/latest),
+   or the [latest build](https://github.com/ad-archer/xmb-androidtv/releases/tag/dev) from `main`
+2. `adb install xmb-androidtv.apk`
+3. Pick XMB Android TV as Home, then sign in from **Settings → XMB Settings → Sign In**
 
 Full steps: [docs/install.md](docs/install.md)
 

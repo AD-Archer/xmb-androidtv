@@ -36,7 +36,7 @@
 - Subsonic API, with salted MD5 tokens
 - `scrobble` with `submission=false` for now playing, `true` once heard
 - Songs downloaded ahead use `download`, so they don't show as playing early
-- Every request sends one user agent, `XMBHome/1.0`: Navidrome makes a player per user agent
+- Every request sends one user agent, `xmb-androidtv/<version>`: Navidrome makes a player per user agent
 
 ## QuasiTV
 

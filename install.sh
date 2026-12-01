@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build XMB Home and install it on the TV as the Home app, next to the launcher you have now.
+# Build xmb-androidtv and install it on the TV as the Home app, next to the launcher you have now.
 # Usage: TV_HOST=<tv address> ./install.sh      (ADB debugging must be on; accept the prompt on the TV)
 set -e
 cd "$(dirname "$0")"

@@ -14,9 +14,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -33,7 +33,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           else
-            echo "VERSION_NAME=0.0.${GITHUB_RUN_NUMBER}-dev" >> "$GITHUB_ENV"
+            echo "VERSION_NAME=1.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           fi
           echo "VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
@@ -56,16 +56,28 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "xmb-home-${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "xmb-androidtv-${VERSION_NAME}.apk"
 
+      # Run artifacts always download as a zip; the releases below hold the .apk itself.
       - uses: actions/upload-artifact@v4
         with:
-          name: xmb-home-${{ env.VERSION_NAME }}
-          path: xmb-home-*.apk
+          name: xmb-androidtv-${{ env.VERSION_NAME }}
+          path: xmb-androidtv-*.apk
+
+      # Every push to main replaces the "Latest build" pre-release, so there's always an APK to grab.
+      - name: Latest build
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete dev --cleanup-tag --yes || true
+          gh release create dev xmb-androidtv-*.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build" \
+            --notes "Built from ${GITHUB_SHA::7} on main. Universal APK: installs on ARM and x86 TVs alike."
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: xmb-home-*.apk
+          files: xmb-androidtv-*.apk
           generate_release_notes: true

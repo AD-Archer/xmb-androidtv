@@ -6,7 +6,7 @@ You need ADB debugging turned on in the TV's developer options.
 
 ```bash
 adb connect <tv-address>:5555
-adb install xmb-home.apk
+adb install xmb-androidtv.apk
 adb shell cmd package set-home-activity com.oso.xmbhome/.MainActivity
 ```
 

@@ -48,7 +48,7 @@ final class NavidromeLibrary extends Library {
         new SecureRandom().nextBytes(raw);
         StringBuilder salt = new StringBuilder();
         for (byte b : raw) salt.append(String.format("%02x", b));
-        auth = "u=" + Uri.encode(user) + "&t=" + md5(password + salt) + "&s=" + salt + "&v=1.16.1&c=xmbhome&f=json";
+        auth = "u=" + Uri.encode(user) + "&t=" + md5(password + salt) + "&s=" + salt + "&v=1.16.1&c=xmb-androidtv&f=json";
     }
 
     static NavidromeLibrary load(Context c) {

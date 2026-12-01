@@ -16,8 +16,10 @@ Needs JDK 17 and the Android SDK (platform 34, build-tools 34.0.0).
 
 `.github/workflows/build.yml` builds on every push and pull request.
 
-- The APK is attached to each run as an artifact
-- Pushing a tag like `v1.2.0` also publishes a GitHub Release with the APK
+- Every push to `main` updates the **Latest build** pre-release with the APK
+- Pushing a tag like `v1.2.0` publishes a proper release
+- Each run also keeps the APK as an artifact (GitHub zips those; the releases don't)
+- One APK for every TV: no native code, so ARM and x86 alike
 
 ```bash
 git tag v1.0.0

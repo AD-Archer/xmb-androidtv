@@ -221,7 +221,7 @@ final class JellyfinLibrary extends Library {
     @Override
     Uri stream(Track t) {
         String user = Jellyfin.currentUserId(context);
-        return Uri.parse(jf.url("/Audio/" + t.id + "/universal?deviceId=xmbhome&userId=" + (user == null ? "" : user)
+        return Uri.parse(jf.url("/Audio/" + t.id + "/universal?deviceId=xmb-androidtv&userId=" + (user == null ? "" : user)
                 + "&container=mp3,aac,m4a,m4b,flac,ogg,oga,opus,wav,webma"
                 + "&transcodingContainer=mp3&transcodingProtocol=http&audioCodec=mp3&maxStreamingBitrate=320000"));
     }

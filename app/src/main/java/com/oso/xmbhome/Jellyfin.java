@@ -36,7 +36,7 @@ final class Jellyfin {
      * Navidrome keeps a player (and a Now Playing entry) per user agent, and Android's own would
      * make the player and XMB's requests two players.
      */
-    static final String USER_AGENT = "XMBHome/1.0 (Android TV)";
+    static final String USER_AGENT = "xmb-androidtv/" + BuildConfig.VERSION_NAME + " (Android TV)";
 
     final String base, key;
     private final String userName, signedInId;
@@ -142,9 +142,9 @@ final class Jellyfin {
             conn.setReadTimeout(10000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("Authorization", "MediaBrowser Client=\"XMB Home\", Device=\"Android TV\", "
-                    + "DeviceId=\"xmbhome-" + android.provider.Settings.Secure.getString(c.getContentResolver(),
-                    android.provider.Settings.Secure.ANDROID_ID) + "\", Version=\"1.0\"");
+            conn.setRequestProperty("Authorization", "MediaBrowser Client=\"XMB Android TV\", Device=\"Android TV\", "
+                    + "DeviceId=\"xmb-androidtv-" + android.provider.Settings.Secure.getString(c.getContentResolver(),
+                    android.provider.Settings.Secure.ANDROID_ID) + "\", Version=\"" + BuildConfig.VERSION_NAME + "\"");
             String body = new JSONObject().put("Username", user).put("Pw", password).toString();
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(body.getBytes(StandardCharsets.UTF_8));

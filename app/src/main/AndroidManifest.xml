@@ -38,7 +38,7 @@
     </queries>
 
     <application
-        android:label="XMB Home"
+        android:label="XMB Android TV"
         android:banner="@drawable/app_banner"
         android:icon="@drawable/app_banner"
         android:theme="@style/HomeTheme"
@@ -80,7 +80,7 @@
         <service
             android:name=".MediaListener"
             android:exported="true"
-            android:label="XMB Home Now Playing"
+            android:label="XMB Android TV Now Playing"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
