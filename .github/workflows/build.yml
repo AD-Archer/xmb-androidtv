@@ -21,7 +21,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Name the packages: its default list still asks for "tools", which the SDK manager dropped.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
       - uses: gradle/actions/setup-gradle@v4
 

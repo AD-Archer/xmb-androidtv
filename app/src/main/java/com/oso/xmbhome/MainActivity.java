@@ -675,6 +675,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener, Feeds
                 if (nav && !player.isOpen()) { selectArmed = false; return true; }
             }
         }
+        if (preview != null) {
+            // The next key pressed ends it, as it would the real one. Not a release: the OK that
+            // opened the preview is still being let go of when it starts.
+            if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) closePreview();
+            return true;
+        }
         if (searchOpen) {
             // The search box has the keys (and the TV keyboard); Back closes it.
             if (k == KeyEvent.KEYCODE_BACK) {
@@ -1056,6 +1062,27 @@ public class MainActivity extends Activity implements NowPlaying.Listener, Feeds
             catalogDirty = true;
             if (started && !opening) rebuild();
         });
+    }
+
+    private ScreensaverView preview;
+
+    @Override
+    public void previewScreensaver() {
+        panel.close();
+        FrameLayout root = (FrameLayout) wave.getParent();
+        preview = new ScreensaverView(this);
+        root.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+        preview.setAlpha(0f);
+        preview.animate().alpha(1f).setDuration(600).start();
+        preview.start();
+    }
+
+    private void closePreview() {
+        ScreensaverView v = preview;
+        preview = null;
+        v.stop();
+        v.animate().alpha(0f).setDuration(300).withEndAction(() -> ((FrameLayout) v.getParent()).removeView(v)).start();
+        armIdle();
     }
 
     @Override

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Jellyfin (over the network) and QuasiTV (its admin server on this TV) -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -9,6 +10,9 @@
     <!-- The music visualizer listens to XMB's own music; granted over ADB, it works without too -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- XMB Settings can set the TV's screensaver and sleep timers; both granted over ADB only -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -61,6 +65,17 @@
             android:name=".MusicService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- XMB's screensaver for the whole TV -->
+        <service
+            android:name=".XmbDream"
+            android:exported="true"
+            android:label="XMB"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
         <!-- Only so XMB may see other apps' media sessions; granted over ADB. -->
         <service
             android:name=".MediaListener"

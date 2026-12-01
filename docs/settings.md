@@ -9,7 +9,7 @@ First item in the Settings column. Opens a PS3-style side panel.
 | Theme Colour | Colour of the Month (PS3), or one of 11 |
 | Brightness | By time of day, or always bright |
 | Clock | 24-hour or 12-hour |
-| Screensaver | 1, 2, 5 or 10 minutes, or off |
+| Screensaver | XMB's own for the whole TV, its style, when it starts, when the TV sleeps |
 | Start On | Automatic, or any column |
 | Columns | Show or hide each one |
 | Column Order | OK picks a column up, Up / Down moves it, OK places it |
@@ -23,6 +23,20 @@ First item in the Settings column. Opens a PS3-style side panel.
 
 - **Up / Down** to move, **OK** or **Right** to open
 - **Left** or **Back** to go back
+
+## Screensaver
+
+XMB replaces Google's screensaver with its own.
+
+- **Style:** artwork from your Jellyfin library, or the XMB waves
+- **Clock:** large, moving every minute so nothing burns in
+- **Start After:** time without a key before it starts
+- **Then Sleep After:** how long it runs before the TV sleeps
+- **Dim XMB After:** XMB's own dimming while it's on screen
+- **Preview:** see it now; any key ends it
+- Music playing keeps the TV awake, screensaver and all
+
+The timers need two permissions from ADB ([install.md](install.md#optional-extras)).
 
 ## Options menu (△)
 

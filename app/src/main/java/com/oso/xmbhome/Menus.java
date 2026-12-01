@@ -35,6 +35,8 @@ final class Menus {
         void openFolder(Library.Entry folder);
         /** Asks for a server, user name and password with the TV keyboard: "jellyfin" or "navidrome". */
         void signIn(String service);
+        /** Shows the screensaver now, until a key is pressed. */
+        void previewScreensaver();
     }
 
     private final Context c;
@@ -57,7 +59,7 @@ final class Menus {
                     () -> p.followHour() ? 0 : 1, i -> p.setFollowHour(i == 0))));
             e.add(new Panel.Entry("Clock").detail(p.clock24() ? "24-hour" : "12-hour").open(choice(
                     "Clock", new String[] {"24-hour", "12-hour"}, () -> p.clock24() ? 0 : 1, i -> p.setClock24(i == 0))));
-            e.add(new Panel.Entry("Screensaver").detail(minutes(p.screensaverMinutes())).open(screensaverPage()));
+            e.add(new Panel.Entry("Screensaver").detail(Screensaver.isOurs(c) ? "XMB" : "TV's own").open(tvScreensaverPage()));
             e.add(new Panel.Entry("Start On").detail(startName(p.startColumn())).open(startPage()));
             e.add(new Panel.Entry("Columns").open(columnsPage()));
             e.add(new Panel.Entry("Column Order").open(columnOrderPage()));
@@ -94,12 +96,59 @@ final class Menus {
         return "Custom";
     }
 
-    private Panel.Page screensaverPage() {
+    /** The TV's screensaver and sleep: XMB's or not, its look, and the two timers. */
+    private Panel.Page tvScreensaverPage() {
         return new Panel.Page("Screensaver", () -> {
+            Prefs p = host.prefs();
+            boolean can = Screensaver.canChange(c);
+            List<Panel.Entry> e = new ArrayList<>();
+            e.add(new Panel.Entry("Preview").run(host::previewScreensaver));
+            e.add(new Panel.Entry("Use XMB Screensaver").checked(Screensaver.isOurs(c)).then(Panel.After.STAY)
+                    .run(() -> { if (needAdb(can)) Screensaver.setOurs(c, !Screensaver.isOurs(c)); }));
+            boolean art = p.screensaverStyle().equals(Prefs.SCREENSAVER_ARTWORK);
+            e.add(new Panel.Entry("Style").detail(art ? "Artwork" : "Waves").open(choice("Style",
+                    new String[] {"Artwork from Jellyfin", "Waves"}, () -> art ? 0 : 1,
+                    i -> p.setScreensaverStyle(i == 0 ? Prefs.SCREENSAVER_ARTWORK : Prefs.SCREENSAVER_WAVES))));
+            e.add(new Panel.Entry("Clock").checked(p.screensaverClock()).then(Panel.After.STAY)
+                    .run(() -> p.setScreensaverClock(!p.screensaverClock())));
+            long start = Screensaver.startAfterMs(c), delay = Screensaver.sleepDelayMs(c);
+            long[] starts = {60_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000};
+            long[] delays = {900_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 28_800_000};
+            e.add(new Panel.Entry("Start After").detail(Screensaver.duration(start)).open(timePage("Start After", starts,
+                    () -> Screensaver.startAfterMs(c),
+                    ms -> { if (needAdb(can)) Screensaver.setTimes(c, ms, Math.max(0, Screensaver.sleepDelayMs(c))); })));
+            e.add(new Panel.Entry("Then Sleep After").detail(Screensaver.duration(delay)).open(timePage("Then Sleep After", delays,
+                    () -> Screensaver.sleepDelayMs(c),
+                    ms -> { if (needAdb(can)) Screensaver.setTimes(c, Screensaver.startAfterMs(c), ms); })));
+            e.add(new Panel.Entry("Dim XMB After").detail(minutes(p.screensaverMinutes())).open(dimPage()));
+            if (!can) e.add(new Panel.Entry("Timers need ADB: see the README").then(Panel.After.STAY));
+            return e;
+        });
+    }
+
+    private boolean needAdb(boolean can) {
+        if (!can) host.toast("Grant XMB the settings permissions over ADB first (docs/install.md)");
+        return can;
+    }
+
+    private Panel.Page timePage(String title, long[] options, java.util.function.LongSupplier current,
+                                java.util.function.LongConsumer pick) {
+        return new Panel.Page(title, () -> {
+            List<Panel.Entry> e = new ArrayList<>();
+            for (long ms : options) {
+                e.add(new Panel.Entry(Screensaver.duration(ms)).checked(current.getAsLong() == ms).then(Panel.After.BACK)
+                        .run(() -> pick.accept(ms)));
+            }
+            return e;
+        });
+    }
+
+    private Panel.Page dimPage() {
+        return new Panel.Page("Dim XMB After", () -> {
             Prefs p = host.prefs();
             List<Panel.Entry> e = new ArrayList<>();
             for (int m : Prefs.SCREENSAVER_MINUTES) {
-                e.add(new Panel.Entry(m == 0 ? "Off" : "After " + minutes(m)).checked(p.screensaverMinutes() == m)
+                e.add(new Panel.Entry(m == 0 ? "Never" : minutes(m)).checked(p.screensaverMinutes() == m)
                         .then(Panel.After.BACK).run(() -> { p.setScreensaverMinutes(m); host.changed(false); }));
             }
             return e;

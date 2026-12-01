@@ -19,6 +19,7 @@ final class Prefs {
             {"Gold", 0xF0E68C}, {"Copper", 0xB5703A}, {"Red", 0xC81E28}, {"Pink", 0xFF69B4},
             {"Purple", 0x800080}, {"Lavender", 0xE0B0FF}, {"Silver", 0xC0C0C0}};
     static final int[] SCREENSAVER_MINUTES = {1, 2, 5, 10, 0};
+    static final String SCREENSAVER_WAVES = "waves", SCREENSAVER_ARTWORK = "artwork";
 
     private final SharedPreferences p;
 
@@ -39,7 +40,14 @@ final class Prefs {
     boolean clock24() { return p.getBoolean("clock24", true); }
     void setClock24(boolean b) { p.edit().putBoolean("clock24", b).apply(); }
 
-    /** 0 = never. */
+    /** The TV screensaver's look: the waves, or the waves under artwork from Jellyfin. */
+    String screensaverStyle() { return p.getString("ss_style", SCREENSAVER_ARTWORK); }
+    void setScreensaverStyle(String s) { p.edit().putString("ss_style", s).apply(); }
+
+    boolean screensaverClock() { return p.getBoolean("ss_clock", true); }
+    void setScreensaverClock(boolean b) { p.edit().putBoolean("ss_clock", b).apply(); }
+
+    /** XMB's own dimming while it's on screen, in minutes; 0 = never. */
     int screensaverMinutes() { return p.getInt("screensaver", 2); }
     void setScreensaverMinutes(int m) { p.edit().putInt("screensaver", m).apply(); }
 

@@ -44,17 +44,23 @@ adb shell cmd notification allow_listener com.oso.xmbhome/com.oso.xmbhome.MediaL
 # The visualizer hears the music (otherwise it drifts on its own)
 adb shell pm grant com.oso.xmbhome android.permission.RECORD_AUDIO
 
+# XMB can set the TV's screensaver and sleep timers
+adb shell pm grant com.oso.xmbhome android.permission.WRITE_SECURE_SETTINGS
+adb shell appops set com.oso.xmbhome WRITE_SETTINGS allow
+
 # Remote's Settings button opens TV Settings (if it stopped working)
 adb shell settings put secure enabled_accessibility_services com.oso.xmbhome/com.oso.xmbhome.KeyHelperService
 adb shell settings put secure accessibility_enabled 1
 ```
 
 - Notification access reads only what's playing, never notifications
+- The settings permissions only touch the screensaver and sleep timers
 - The Settings helper only listens for that one key
 
 ## Going back
 
 ```bash
+adb shell settings put secure screensaver_components com.google.android.backdrop/.Backdrop
 adb shell pm enable com.google.android.tvlauncher
 adb shell cmd package set-home-activity com.google.android.tvlauncher/.MainActivity
 adb uninstall com.oso.xmbhome
