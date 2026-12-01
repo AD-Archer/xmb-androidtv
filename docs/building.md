@@ -19,6 +19,8 @@ Needs JDK 17 and the Android SDK (platform 34, build-tools 34.0.0).
 - Every push to `main` updates the **Latest build** pre-release with the APK
 - Pushing a tag like `v1.2.0` publishes a proper release
 - Each run also keeps the APK as an artifact (GitHub zips those; the releases don't)
+- Each push also publishes the APK to **GitHub Packages** as `io.github.ad-archer:xmb-androidtv`
+  (downloads from there need a GitHub sign-in, so Releases is the place to share)
 - One APK for every TV: no native code, so ARM and x86 alike
 
 ```bash

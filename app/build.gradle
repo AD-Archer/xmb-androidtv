@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'maven-publish'   // the APK also goes to GitHub Packages, from CI
+}
 
 // Release signing comes from the environment (GitHub secrets in CI); without it, the debug key.
 def keystoreFile = System.getenv('KEYSTORE_FILE')
@@ -40,5 +43,30 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// GitHub Packages (the repo's "Packages"): the release APK as a Maven package. Run after
+// assembleRelease; CI does, with its token. Releases stay the easy place to download it from.
+publishing {
+    publications {
+        apk(MavenPublication) {
+            groupId = 'io.github.ad-archer'
+            artifactId = 'xmb-androidtv'
+            version = android.defaultConfig.versionName
+            artifact(layout.buildDirectory.file('outputs/apk/release/app-release.apk')) {
+                extension = 'apk'
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'GitHubPackages'
+            url = "https://maven.pkg.github.com/${System.getenv('GITHUB_REPOSITORY') ?: 'ad-archer/xmb-androidtv'}"
+            credentials {
+                username = System.getenv('GITHUB_ACTOR')
+                password = System.getenv('GITHUB_TOKEN')
+            }
+        }
     }
 }
