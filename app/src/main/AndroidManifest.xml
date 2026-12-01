@@ -3,6 +3,12 @@
 
     <!-- Jellyfin (over the network) and QuasiTV (its admin server on this TV) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Music played by XMB itself keeps going behind other apps -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The music visualizer listens to XMB's own music; granted over ADB, it works without too -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -13,11 +19,18 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
+        <!-- Phone-style apps too: Apps lists every app -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.mediatek.wwtv.tvcenter" />
         <package android:name="com.android.tv.settings" />
         <package android:name="com.spotify.tv.android" />
         <package android:name="org.jellyfin.androidtv" />
         <package android:name="gonemad.quasi.tv" />
+        <package android:name="io.github.jqssun.airplay" />
+        <package android:name="com.ionitech.airscreen" />
     </queries>
 
     <application
@@ -44,6 +57,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".MusicService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <!-- Only so XMB may see other apps' media sessions; granted over ADB. -->
+        <service
+            android:name=".MediaListener"
+            android:exported="true"
+            android:label="XMB Home Now Playing"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- The remote's Settings key goes to the stock launcher's panel, which only a privileged
              app may answer; this key-only accessibility helper opens TV Settings instead. -->
         <service

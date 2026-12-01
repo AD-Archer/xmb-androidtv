@@ -1,14 +1,38 @@
 plugins { id 'com.android.application' }
 
+// Release signing comes from the environment (GitHub secrets in CI); without it, the debug key.
+def keystoreFile = System.getenv('KEYSTORE_FILE')
+
 android {
     namespace 'com.oso.xmbhome'
     compileSdk 34
     defaultConfig {
         applicationId 'com.oso.xmbhome'
-        minSdk 30
+        minSdk 30        // Android 11: nothing in the code needs newer
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // CI sets these from the tag (v1.2.0) and the run number; local builds stay 1 / 1.0.
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+        versionName System.getenv('VERSION_NAME') ?: '1.0'
+    }
+    signingConfigs {
+        release {
+            if (keystoreFile) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystoreFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    lint {
+        // A home screen has no launcher icon of its own to open it from.
+        disable 'MissingLeanbackLauncher'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

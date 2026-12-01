@@ -19,6 +19,9 @@ final class Sky {
 
     /** Debug builds only: a fixed date and time to show (for screenshots), or null for the clock. */
     static LocalDateTime preview;
+    /** XMB Settings: a fixed theme colour (0xRRGGBB, or -1 for the month's), and whether to dim at night. */
+    static int fixedColour = -1;
+    static boolean followHour = true;
 
     static LocalDateTime now() {
         return preview != null ? preview : LocalDateTime.now();
@@ -26,6 +29,7 @@ final class Sky {
 
     /** Month colour as 0xRRGGBB. */
     static int colour(LocalDateTime now) {
+        if (fixedColour >= 0) return fixedColour;
         LocalDateTime prev = null, next = null;
         int prevColour = 0, nextColour = 0;
         for (int y = now.getYear() - 1; y <= now.getYear() + 1; y++) {
@@ -43,8 +47,9 @@ final class Sky {
         return mix(prevColour, nextColour, (float) (1 - untilNext / BLEND_MINUTES));
     }
 
-    /** 0 at night, 0.93 at noon, interpolated through the hour. */
+    /** 0 at night, 0.93 at noon, interpolated through the hour; always noon's if set not to follow it. */
     static float brightness(LocalDateTime now) {
+        if (!followHour) return LUMINANCE[12];
         float h = now.getHour() + now.getMinute() / 60f;
         int a = (int) h % 24, b = (a + 1) % 24;
         return LUMINANCE[a] + (LUMINANCE[b] - LUMINANCE[a]) * (h - (int) h);

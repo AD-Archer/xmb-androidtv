@@ -13,14 +13,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.Collator;
 import java.util.ArrayList;
@@ -33,14 +28,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * What to watch: Continue Watching, Next Up and Recently Added from a Jellyfin server, and the
- * channels QuasiTV serves on its local admin port. Fetched off the main thread; the last good
- * answer is kept on disk so Home has something to show before the network answers, and while
- * QuasiTV (whose server only runs with the app) is closed.
- *
- * Jellyfin is set up by pushing a file over ADB, so the API key never goes into the APK:
- * adb push jellyfin.json /sdcard/Android/data/com.oso.xmbhome/files/jellyfin.json
- * with {"url": "http://server:8096", "key": "<API key>", "user": "<user name>"}.
+ * What to watch: Continue Watching, Next Up and Recently Added from Jellyfin, and the channels
+ * QuasiTV serves on its local admin port.
+ * Fetched off the main thread; the last good answer is kept on disk so Home has something to show
+ * before the network answers, and while QuasiTV (whose server only runs with the app) is closed.
  */
 final class Feeds {
     static final String JELLYFIN = "org.jellyfin.androidtv";
@@ -49,12 +40,13 @@ final class Feeds {
     private static final String QUASI_URL = "http://127.0.0.1:26988";
     private static final String TAG = "XmbFeeds";
     private static final long REFRESH_GAP_MS = 30_000;
-    private static final int PER_ROW = 10, THUMB_W = 192, THUMB_H = 108;   // 96x54 dp at 2x
+    private static final int PER_ROW = 10, THUMB_W = 192, THUMB_H = 108, SQUARE = 136;   // dp x2
     private static final long TICKS_PER_MINUTE = 600_000_000L;
     private static final long THUMB_MAX_AGE_MS = 7L * 24 * 3600 * 1000;
+    private static final String[] KINDS = {"shows", "channels"};
 
     static final class Show {
-        String id, title, sub, image;
+        String id, seriesId, title, sub, image;
     }
 
     static final class Channel {
@@ -86,47 +78,72 @@ final class Feeds {
         prefs = context.getSharedPreferences("feeds", Context.MODE_PRIVATE);
         thumbDir = new File(context.getCacheDir(), "thumbs");
         thumbDir.mkdirs();
-        worker.execute(() -> publish(prefs.getString("shows", "[]"), prefs.getString("channels", "[]")));
+        worker.execute(this::publish);
     }
 
-    /** Ask both sources again, at most every 30 s; Home calls this each time it comes back. */
+    /** Ask every source again, at most every 30 s; Home calls this each time it comes back. */
     void refresh() {
         long now = SystemClock.uptimeMillis();
         if (lastRefresh != 0 && now - lastRefresh < REFRESH_GAP_MS) return;
-        lastRefresh = now;
+        refreshNow();
+    }
+
+    /** After something changed on the server (a user switch, marked watched): ask right away. */
+    void refreshNow() {
+        lastRefresh = SystemClock.uptimeMillis();
         worker.execute(() -> {
             pruneThumbs();
-            JSONObject cfg = config();
-            String shows = fetchJellyfin(cfg), channels = fetchQuasi(cfg);
+            Jellyfin jf = Jellyfin.load(context);
+            String user = null;
+            try {
+                if (jf != null) {
+                    jf.users();   // kept for the Settings page
+                    user = jf.userId();
+                }
+            } catch (JSONException e) {
+                Log.w(TAG, "Jellyfin users", e);
+            }
+            String[] fresh = {
+                    jf == null ? "[]" : user == null ? null : fetchShows(jf, user),
+                    fetchChannels(jf)};
             SharedPreferences.Editor e = prefs.edit();
-            if (shows != null) e.putString("shows", shows);
-            if (channels != null) e.putString("channels", channels);
+            for (int i = 0; i < KINDS.length; i++) if (fresh[i] != null) e.putString(KINDS[i], fresh[i]);
             e.apply();
-            publish(shows != null ? shows : prefs.getString("shows", "[]"),
-                    channels != null ? channels : prefs.getString("channels", "[]"));
+            publish();
+        });
+    }
+
+    /** Runs a blocking Jellyfin call off the main thread, then refreshes so Home shows the result. */
+    void serverAction(java.util.function.Predicate<Jellyfin> action, Runnable onFail) {
+        worker.execute(() -> {
+            Jellyfin jf = Jellyfin.load(context);
+            boolean ok = jf != null && action.test(jf);
+            if (!ok) main.post(onFail);
+            else refreshNow();
         });
     }
 
     /** Builds a snapshot from the stored JSON and hands it over, unless nothing changed. */
-    private void publish(String showsJson, String channelsJson) {
-        String all = showsJson + channelsJson;
+    private void publish() {
+        String shows = prefs.getString("shows", "[]"), channels = prefs.getString("channels", "[]");
+        String all = shows + channels;
         if (all.equals(lastJson)) return;
         lastJson = all;
         Snapshot s = new Snapshot();
         try {
-            JSONArray a = new JSONArray(showsJson);
+            JSONArray a = new JSONArray(shows);
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 Show sh = new Show();
                 sh.id = o.getString("id");
+                sh.seriesId = o.optString("series", null);
                 sh.title = o.getString("title");
                 sh.sub = o.optString("sub", null);
                 sh.image = o.optString("image", null);
                 s.shows.add(sh);
-                Bitmap b = thumb(sh.image);
-                if (b != null) s.thumbs.put(sh.image, b);
+                keep(s, sh.image, false);
             }
-            JSONArray c = new JSONArray(channelsJson);
+            JSONArray c = new JSONArray(channels);
             for (int i = 0; i < c.length(); i++) {
                 JSONObject o = c.getJSONObject(i);
                 Channel ch = new Channel();
@@ -135,13 +152,17 @@ final class Feeds {
                 ch.sub = o.optString("sub", null);
                 ch.image = o.optString("image", null);
                 s.channels.add(ch);
-                Bitmap b = thumb(ch.image);
-                if (b != null) s.thumbs.put(ch.image, b);
+                keep(s, ch.image, false);
             }
         } catch (JSONException e) {
             Log.w(TAG, "Bad cached feed", e);
         }
         main.post(() -> listener.onFeeds(s));
+    }
+
+    private void keep(Snapshot s, String image, boolean square) {
+        Bitmap b = thumb(image, square);
+        if (b != null) s.thumbs.put(image, b);
     }
 
     // ---------------------------------------------------------------- QuasiTV
@@ -151,21 +172,20 @@ final class Feeds {
      * QuasiTV has no channel logos, but it lists what each channel plays by Jellyfin id, so a
      * channel is pictured by one of its shows, a different one each day.
      */
-    private String fetchQuasi(JSONObject cfg) {
-        String body = get(QUASI_URL + "/channels/nonhidden", null);
+    private String fetchChannels(Jellyfin jf) {
+        byte[] body = Jellyfin.fetch(QUASI_URL + "/channels/nonhidden", null);
         if (body == null) return null;
-        String jellyfin = cfg == null ? null : cfg.optString("url").replaceAll("/+$", "");
         int day = java.time.LocalDate.now().getDayOfYear();
         try {
-            JSONArray in = new JSONArray(body);
+            JSONArray in = new JSONArray(new String(body, StandardCharsets.UTF_8));
             List<JSONObject> list = new ArrayList<>();
             for (int i = 0; i < in.length(); i++) {
                 JSONObject o = in.getJSONObject(i);
                 if (o.optBoolean("hidden")) continue;
                 long id = o.getLong("id");
                 JSONObject ch = new JSONObject().put("id", id).put("name", o.getString("name"));
-                String items = get(QUASI_URL + "/channel/" + id, null);
-                if (items != null) describe(ch, new JSONArray(items), jellyfin, day);
+                byte[] items = Jellyfin.fetch(QUASI_URL + "/channel/" + id, null);
+                if (items != null) describe(ch, new JSONArray(new String(items, StandardCharsets.UTF_8)), jf, day);
                 list.add(ch);
             }
             Collator collator = Collator.getInstance();
@@ -178,7 +198,7 @@ final class Feeds {
     }
 
     /** "Samurai Jack, Robot Chicken, …" or "264 movies", and a picture of one of them. */
-    private void describe(JSONObject ch, JSONArray items, String jellyfin, int day) throws JSONException {
+    private void describe(JSONObject ch, JSONArray items, Jellyfin jf, int day) throws JSONException {
         int n = items.length();
         if (n == 0) return;
         List<String> shows = new ArrayList<>();
@@ -188,13 +208,13 @@ final class Feeds {
         }
         if (shows.isEmpty()) ch.put("sub", n + (n == 1 ? " movie" : " movies"));
         else ch.put("sub", String.join(", ", shows) + (n > shows.size() ? ", …" : ""));
-        if (jellyfin == null) return;
+        if (jf == null) return;
         // Thumbs are wide with the title on them, like a channel card; a backdrop will do.
         for (int k = 0; k < Math.min(3, n); k++) {
             String item = items.getJSONObject((day + k) % n).optString("id");
             for (String type : new String[] {"Thumb", "Backdrop"}) {
-                String url = jellyfin + "/Items/" + item + "/Images/" + type
-                        + "?fillWidth=" + THUMB_W * 2 + "&fillHeight=" + THUMB_H * 2 + "&quality=85";
+                String url = jf.url("/Items/" + item + "/Images/" + type
+                        + "?fillWidth=" + THUMB_W * 2 + "&fillHeight=" + THUMB_H * 2 + "&quality=85");
                 cacheThumb(url);
                 if (thumbFile(url).exists()) {
                     ch.put("image", url);
@@ -204,101 +224,64 @@ final class Feeds {
         }
     }
 
-    // ---------------------------------------------------------------- Jellyfin
+    // ---------------------------------------------------------------- Jellyfin: Watch
 
     /** Continue Watching, then Next Up, then Recently Added; null if the server can't be reached. */
-    private String fetchJellyfin(JSONObject cfg) {
-        if (cfg == null) return "[]";
-        String base = cfg.optString("url").replaceAll("/+$", ""), key = cfg.optString("key");
+    private String fetchShows(Jellyfin jf, String user) {
         try {
-            String user = userId(base, key, cfg.optString("user"));
-            if (user == null) return null;
             List<JSONObject> out = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             String fields = "&fields=ParentId&enableImageTypes=Primary,Thumb,Backdrop&enableUserData=true";
-            // Jellyfin 10.9 moved the per-user routes under /UserItems and /Items; older servers
-            // only have the /Users/{id}/... form.
-            JSONObject resume = json(getFirst(key,
-                    base + "/UserItems/Resume?userId=" + user + "&limit=" + PER_ROW + "&mediaTypes=Video" + fields,
-                    base + "/Users/" + user + "/Items/Resume?limit=" + PER_ROW + "&mediaTypes=Video" + fields));
-            JSONObject next = json(get(base + "/Shows/NextUp?userId=" + user + "&limit=" + PER_ROW
-                    + "&enableResumable=false" + fields, key));
-            String latestBody = getFirst(key,
-                    base + "/Items/Latest?userId=" + user + "&limit=" + PER_ROW + "&includeItemTypes=Movie,Episode" + fields,
-                    base + "/Users/" + user + "/Items/Latest?limit=" + PER_ROW + "&includeItemTypes=Movie,Episode" + fields);
-            if (resume == null && next == null && latestBody == null) return null;
-            add(out, seen, resume == null ? null : resume.optJSONArray("Items"), base, "resume");
-            add(out, seen, next == null ? null : next.optJSONArray("Items"), base, "next");
-            add(out, seen, latestBody == null ? null : new JSONArray(latestBody), base, "new");
+            String resume = jf.getFirst(
+                    "/UserItems/Resume?userId=" + user + "&limit=" + PER_ROW + "&mediaTypes=Video" + fields,
+                    "/Users/" + user + "/Items/Resume?limit=" + PER_ROW + "&mediaTypes=Video" + fields);
+            String next = jf.get("/Shows/NextUp?userId=" + user + "&limit=" + PER_ROW + "&enableResumable=false" + fields);
+            String latest = jf.getFirst(
+                    "/Items/Latest?userId=" + user + "&limit=" + PER_ROW + "&includeItemTypes=Movie,Episode" + fields,
+                    "/Users/" + user + "/Items/Latest?limit=" + PER_ROW + "&includeItemTypes=Movie,Episode" + fields);
+            if (resume == null && next == null && latest == null) return null;
+            if (resume != null) addShows(out, seen, new JSONObject(resume).optJSONArray("Items"), jf, "resume");
+            if (next != null) addShows(out, seen, new JSONObject(next).optJSONArray("Items"), jf, "next");
+            if (latest != null) addShows(out, seen, new JSONArray(latest), jf, "new");
             for (JSONObject o : out) cacheThumb(o.optString("image", null));
             return new JSONArray(out).toString();
         } catch (JSONException e) {
-            Log.w(TAG, "Jellyfin", e);
+            Log.w(TAG, "Jellyfin shows", e);
             return null;
         }
-    }
-
-    private JSONObject config() {
-        File f = new File(context.getExternalFilesDir(null), "jellyfin.json");
-        if (!f.exists()) return null;
-        try (InputStream in = new FileInputStream(f)) {
-            JSONObject o = new JSONObject(new String(read(in), StandardCharsets.UTF_8));
-            return o.has("url") && o.has("key") ? o : null;
-        } catch (IOException | JSONException e) {
-            Log.w(TAG, "Bad jellyfin.json", e);
-            return null;
-        }
-    }
-
-    private String userId(String base, String key, String name) throws JSONException {
-        String cached = prefs.getString("user_id", null);
-        String cachedFor = prefs.getString("user_for", "");
-        if (cached != null && cachedFor.equals(base + "|" + name)) return cached;
-        String body = get(base + "/Users", key);
-        if (body == null) return null;
-        JSONArray users = new JSONArray(body);
-        String id = null;
-        for (int i = 0; i < users.length(); i++) {
-            JSONObject u = users.getJSONObject(i);
-            if (id == null || u.optString("Name").equalsIgnoreCase(name)) id = u.optString("Id");
-            if (u.optString("Name").equalsIgnoreCase(name)) break;
-        }
-        if (id != null) prefs.edit().putString("user_id", id).putString("user_for", base + "|" + name).apply();
-        return id;
     }
 
     /** One row per item; an episode stands for its series, so a show appears only once. */
-    private static void add(List<JSONObject> out, Set<String> seen, JSONArray items, String base, String kind)
+    private void addShows(List<JSONObject> out, Set<String> seen, JSONArray items, Jellyfin jf, String kind)
             throws JSONException {
         if (items == null) return;
         for (int i = 0; i < items.length(); i++) {
             JSONObject it = items.getJSONObject(i);
-            String type = it.optString("Type");
-            boolean episode = type.equals("Episode");
             String series = it.optString("SeriesId", "");
-            String dedupe = !series.isEmpty() ? series : it.getString("Id");
-            if (!seen.add(dedupe)) continue;
+            if (!seen.add(!series.isEmpty() ? series : it.getString("Id"))) continue;
             JSONObject o = new JSONObject();
             o.put("id", it.getString("Id"));
+            if (!series.isEmpty()) o.put("series", series);
             // Episodes and seasons go by their show's name; the episode is in the subtitle.
             o.put("title", it.optString("SeriesName", it.optString("Name")));
-            o.put("sub", subtitle(it, episode, kind));
-            String image = image(it, base);
+            o.put("sub", showSubtitle(it, kind));
+            String image = wideImage(it, jf);
             if (image != null) o.put("image", image);
             out.add(o);
         }
     }
 
-    private static String subtitle(JSONObject it, boolean episode, String kind) {
+    private static String showSubtitle(JSONObject it, String kind) {
         List<String> parts = new ArrayList<>();
         if (kind.equals("next")) parts.add("Next");
         if (kind.equals("new")) parts.add("New");
-        if (episode) {
+        String type = it.optString("Type");
+        if (type.equals("Episode")) {
             if (it.has("ParentIndexNumber") && it.has("IndexNumber")) {
                 parts.add("S" + it.optInt("ParentIndexNumber") + " E" + it.optInt("IndexNumber"));
             }
             parts.add(it.optString("Name"));
-        } else if (it.optString("Type").equals("Season")) {
+        } else if (type.equals("Season")) {
             parts.add(it.optString("Name"));
         } else if (it.has("ProductionYear")) {
             parts.add(String.valueOf(it.optInt("ProductionYear")));
@@ -306,14 +289,13 @@ final class Feeds {
         JSONObject ud = it.optJSONObject("UserData");
         long run = it.optLong("RunTimeTicks"), pos = ud == null ? 0 : ud.optLong("PlaybackPositionTicks");
         if (kind.equals("resume") && run > 0 && pos > 0) {
-            long left = Math.max(1, (run - pos) / TICKS_PER_MINUTE);
-            parts.add(left + " min left");
+            parts.add(Math.max(1, (run - pos) / TICKS_PER_MINUTE) + " min left");
         }
         return String.join(" · ", parts);
     }
 
     /** A 16:9 picture: the episode's still, else the show's or movie's thumb, else its backdrop. */
-    private static String image(JSONObject it, String base) {
+    private static String wideImage(JSONObject it, Jellyfin jf) {
         JSONObject tags = it.optJSONObject("ImageTags");
         boolean episode = it.optString("Type").equals("Episode");
         String id = it.optString("Id"), type = null;
@@ -324,7 +306,7 @@ final class Feeds {
         else if (nonEmpty(it.optJSONArray("ParentBackdropImageTags"))) { id = it.optString("ParentBackdropItemId"); type = "Backdrop"; }
         else if (tags != null && tags.has("Primary")) type = "Primary";
         if (type == null) return null;
-        return base + "/Items/" + id + "/Images/" + type + "?fillWidth=" + THUMB_W * 2 + "&fillHeight=" + THUMB_H * 2 + "&quality=85";
+        return jf.url("/Items/" + id + "/Images/" + type + "?fillWidth=" + THUMB_W * 2 + "&fillHeight=" + THUMB_H * 2 + "&quality=85");
     }
 
     private static boolean nonEmpty(JSONArray a) { return a != null && a.length() > 0; }
@@ -332,7 +314,28 @@ final class Feeds {
     // ---------------------------------------------------------------- pictures
 
     private File thumbFile(String url) {
-        return new File(thumbDir, Integer.toHexString(url.hashCode()) + ".jpg");
+        return thumbFile(thumbDir, url);
+    }
+
+    private static File thumbFile(File dir, String url) {
+        return new File(dir, Integer.toHexString(url.hashCode()) + ".jpg");
+    }
+
+    /** A cover for a music folder: from the same cache as the feeds', downloaded if missing. Blocks. */
+    static Bitmap squareImage(Context c, String url) {
+        File dir = new File(c.getCacheDir(), "thumbs");
+        File f = thumbFile(dir, url);
+        if (!f.exists()) {
+            byte[] data = Jellyfin.fetch(url, null);
+            if (data == null) return null;
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write(data);
+            } catch (IOException e) {
+                f.delete();
+                return null;
+            }
+        }
+        return decode(f.getPath(), SQUARE, SQUARE);
     }
 
     /** Channel pictures change daily; drop the ones nobody has needed for a week. */
@@ -350,7 +353,7 @@ final class Feeds {
             f.setLastModified(System.currentTimeMillis());
             return;
         }
-        byte[] data = getBytes(url, null);
+        byte[] data = Jellyfin.fetch(url, null);
         if (data == null) return;
         try (FileOutputStream out = new FileOutputStream(f)) {
             out.write(data);
@@ -359,70 +362,31 @@ final class Feeds {
         }
     }
 
-    /** Decoded at about the drawn size and cropped to 16:9, so each costs ~80 KB. */
-    private Bitmap thumb(String url) {
+    /** Decoded at about the drawn size and cropped to 16:9 (or square for album covers). */
+    private Bitmap thumb(String url, boolean square) {
         if (url == null) return null;
         File f = thumbFile(url);
         if (!f.exists()) return null;
+        return decode(f.getPath(), square ? SQUARE : THUMB_W, square ? SQUARE : THUMB_H);
+    }
+
+    static Bitmap decode(String path, int tw, int th) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(f.getPath(), o);
+        BitmapFactory.decodeFile(path, o);
         if (o.outWidth <= 0) return null;
-        o.inSampleSize = Math.max(1, Math.min(o.outWidth / THUMB_W, o.outHeight / THUMB_H));
+        o.inSampleSize = Math.max(1, Math.min(o.outWidth / tw, o.outHeight / th));
         o.inJustDecodeBounds = false;
-        Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
-        if (b == null) return null;
-        float scale = Math.max((float) THUMB_W / b.getWidth(), (float) THUMB_H / b.getHeight());
-        int w = Math.round(THUMB_W / scale), h = Math.round(THUMB_H / scale);
-        Bitmap crop = Bitmap.createBitmap(b, (b.getWidth() - w) / 2, (b.getHeight() - h) / 2, w, h);
-        Bitmap out = Bitmap.createScaledBitmap(crop, THUMB_W, THUMB_H, true);
-        if (crop != b) b.recycle();
-        if (out != crop) crop.recycle();
+        Bitmap b = BitmapFactory.decodeFile(path, o);
+        return b == null ? null : crop(b, tw, th);
+    }
+
+    static Bitmap crop(Bitmap b, int tw, int th) {
+        float scale = Math.max((float) tw / b.getWidth(), (float) th / b.getHeight());
+        int w = Math.min(b.getWidth(), Math.round(tw / scale)), h = Math.min(b.getHeight(), Math.round(th / scale));
+        Bitmap cut = Bitmap.createBitmap(b, (b.getWidth() - w) / 2, (b.getHeight() - h) / 2, w, h);
+        Bitmap out = Bitmap.createScaledBitmap(cut, tw, th, true);
+        if (cut != b && cut != out) cut.recycle();
         return out;
-    }
-
-    // ---------------------------------------------------------------- http
-
-    private static JSONObject json(String body) throws JSONException {
-        return body == null ? null : new JSONObject(body);
-    }
-
-    private static String getFirst(String key, String... urls) {
-        for (String u : urls) {
-            String body = get(u, key);
-            if (body != null) return body;
-        }
-        return null;
-    }
-
-    private static String get(String url, String key) {
-        byte[] b = getBytes(url, key);
-        return b == null ? null : new String(b, StandardCharsets.UTF_8);
-    }
-
-    private static byte[] getBytes(String url, String key) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(8000);
-            // Newer servers only take the key in this header, not as X-Emby-Token or api_key.
-            if (key != null) c.setRequestProperty("Authorization", "MediaBrowser Token=\"" + key + "\"");
-            if (c.getResponseCode() != 200) return null;
-            try (InputStream in = c.getInputStream()) {
-                return read(in);
-            }
-        } catch (IOException e) {
-            return null;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
-
-    private static byte[] read(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384];
-        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-        return out.toByteArray();
     }
 }
